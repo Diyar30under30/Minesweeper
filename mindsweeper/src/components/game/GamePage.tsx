@@ -13,6 +13,7 @@ export default function GamePage() {
 
   useEffect(() => {
     newGame('beginner');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -22,12 +23,12 @@ export default function GamePage() {
           <h1 className="text-2xl font-bold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
             MindSweeper
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="text-sm text-[var(--fg-muted)] mt-1">
             Train your probability thinking
           </p>
         </div>
 
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4">
+        <div className="rounded-xl shadow-lg border border-[var(--border)] bg-[var(--card)] p-4">
           <GameHeader />
           <Board />
           <Controls />
@@ -35,9 +36,8 @@ export default function GamePage() {
           <GameOverModal />
         </div>
 
-        {/* Quick tip */}
-        <p className="text-xs text-center text-gray-400 dark:text-gray-500 mt-3">
-          Left click to reveal · Right click to flag · Double click to chord reveal
+        <p className="text-xs text-center text-[var(--fg-muted)] mt-3">
+          Left click to reveal · Right click / long tap to flag · Double click to chord reveal
         </p>
       </div>
     </div>

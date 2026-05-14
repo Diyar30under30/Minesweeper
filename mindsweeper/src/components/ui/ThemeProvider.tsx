@@ -2,43 +2,65 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 
-type Theme = 'light' | 'dark';
+export type Theme = 'light' | 'dark' | 'high-contrast';
 
-interface ThemeContextType {
+interface ThemeCtx {
   theme: Theme;
+  setTheme: (t: Theme) => void;
   toggleTheme: () => void;
 }
 
-const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
+const ThemeContext = createContext<ThemeCtx>({
+  theme: 'light',
+  setTheme: () => {},
   toggleTheme: () => {},
 });
 
+export function useTheme() {
+  return useContext(ThemeContext);
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('light');
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem('mindsweeper_theme') as Theme | null;
-    const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const initial = stored ?? (systemDark ? 'dark' : 'light');
-    setTheme(initial);
-    document.documentElement.classList.toggle('dark', initial === 'dark');
+    setMounted(true);
+    const stored = localStorage.getItem('ms_theme') as Theme | null;
+    if (stored && ['light', 'dark', 'high-contrast'].includes(stored)) {
+      applyTheme(stored);
+      setThemeState(stored);
+    } else {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const initial: Theme = prefersDark ? 'dark' : 'light';
+      applyTheme(initial);
+      setThemeState(initial);
+    }
   }, []);
 
-  const toggleTheme = () => {
-    setTheme(prev => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      localStorage.setItem('mindsweeper_theme', next);
-      document.documentElement.classList.toggle('dark', next === 'dark');
-      return next;
-    });
-  };
+  function applyTheme(t: Theme) {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', t);
+    root.classList.toggle('dark', t === 'dark' || t === 'high-contrast');
+  }
+
+  function setTheme(t: Theme) {
+    setThemeState(t);
+    applyTheme(t);
+    localStorage.setItem('ms_theme', t);
+  }
+
+  function toggleTheme() {
+    const cycle: Theme[] = ['light', 'dark', 'high-contrast'];
+    const next = cycle[(cycle.indexOf(theme) + 1) % cycle.length];
+    setTheme(next);
+  }
+
+  if (!mounted) return <>{children}</>;
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );
 }
-
-export const useTheme = () => useContext(ThemeContext);
