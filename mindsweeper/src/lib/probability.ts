@@ -5,21 +5,27 @@ export interface ProbabilityResult {
   safeCells: [number, number][];
   mineCells: [number, number][];
   hint: string;
+  explanation: string;
   confidence: number;
+  bestMove: [number, number] | null;
+  worstCells: [number, number][];
 }
 
-// Constraint-based mine probability solver
+interface Constraint {
+  cells: [number, number][];
+  mineCount: number;
+}
+
 export function computeProbabilities(board: Board, totalMines: number): ProbabilityResult {
   const rows = board.length;
   const cols = board[0].length;
 
-  // Start with uniform probability for all hidden cells
   const totalHidden = board.flat().filter(c => c.state === 'hidden').length;
   const totalFlagged = board.flat().filter(c => c.state === 'flagged').length;
   const remainingMines = totalMines - totalFlagged;
 
-  const probMap = new Map<string, number>();
   const uniformProb = totalHidden > 0 ? remainingMines / totalHidden : 0;
+  const probMap = new Map<string, number>();
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -29,8 +35,7 @@ export function computeProbabilities(board: Board, totalMines: number): Probabil
     }
   }
 
-  // Apply constraints from revealed numbered cells
-  const constraints: Array<{ cells: [number, number][]; mineCount: number }> = [];
+  const constraints: Constraint[] = [];
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -49,36 +54,31 @@ export function computeProbabilities(board: Board, totalMines: number): Probabil
       const hiddenCoords: [number, number][] = hiddenNeighbors.map(n => [n.row, n.col]);
       constraints.push({ cells: hiddenCoords, mineCount: remainingMineCount });
 
-      // If all hidden neighbors must be mines
       if (remainingMineCount === hiddenCoords.length) {
-        for (const [hr, hc] of hiddenCoords) {
-          probMap.set(`${hr},${hc}`, 1.0);
-        }
+        for (const [hr, hc] of hiddenCoords) probMap.set(`${hr},${hc}`, 1.0);
       }
-
-      // If no remaining mines, all hidden neighbors are safe
       if (remainingMineCount === 0) {
-        for (const [hr, hc] of hiddenCoords) {
-          probMap.set(`${hr},${hc}`, 0.0);
-        }
+        for (const [hr, hc] of hiddenCoords) probMap.set(`${hr},${hc}`, 0.0);
       }
 
-      // Propagate local probability estimate
       if (remainingMineCount > 0 && hiddenCoords.length > 0) {
         const localProb = remainingMineCount / hiddenCoords.length;
         for (const [hr, hc] of hiddenCoords) {
           const current = probMap.get(`${hr},${hc}`) ?? uniformProb;
-          // Weighted average biased toward local constraint
           probMap.set(`${hr},${hc}`, (current + localProb) / 2);
         }
       }
     }
   }
 
-  // Apply subset constraints to refine probabilities further
   applySubsetRefinement(constraints, probMap);
 
-  // Build result board
+  // Monte Carlo for ambiguous cells
+  const ambiguousCells = [...probMap.entries()].filter(([, p]) => p > 0.05 && p < 0.95);
+  if (ambiguousCells.length > 0 && ambiguousCells.length <= 20 && constraints.length > 0) {
+    runMonteCarlo(constraints, probMap, remainingMines, 800);
+  }
+
   const newBoard = board.map(row =>
     row.map(cell => ({
       ...cell,
@@ -90,23 +90,31 @@ export function computeProbabilities(board: Board, totalMines: number): Probabil
 
   const safeCells: [number, number][] = [];
   const mineCells: [number, number][] = [];
+  const worstCells: [number, number][] = [];
 
   for (const [key, prob] of probMap) {
     const [r, c] = key.split(',').map(Number);
-    if (prob === 0) safeCells.push([r, c]);
-    if (prob === 1) mineCells.push([r, c]);
+    if (prob <= 0.01) safeCells.push([r, c]);
+    if (prob >= 0.99) mineCells.push([r, c]);
+    if (prob >= 0.75) worstCells.push([r, c]);
   }
 
-  const hint = generateHint(safeCells, mineCells, probMap, board, uniformProb);
+  let bestMove: [number, number] | null = null;
+  let minProb = Infinity;
+  for (const [key, prob] of probMap) {
+    if (prob < minProb) {
+      minProb = prob;
+      bestMove = key.split(',').map(Number) as [number, number];
+    }
+  }
+
+  const { hint, explanation } = generateHint(safeCells, mineCells, probMap, board, uniformProb, bestMove, minProb);
   const confidence = safeCells.length > 0 || mineCells.length > 0 ? 1.0 : Math.max(0, 1 - uniformProb);
 
-  return { board: newBoard, safeCells, mineCells, hint, confidence };
+  return { board: newBoard, safeCells, mineCells, hint, explanation, confidence, bestMove, worstCells };
 }
 
-function applySubsetRefinement(
-  constraints: Array<{ cells: [number, number][]; mineCount: number }>,
-  probMap: Map<string, number>
-) {
+function applySubsetRefinement(constraints: Constraint[], probMap: Map<string, number>) {
   for (let i = 0; i < constraints.length; i++) {
     for (let j = 0; j < constraints.length; j++) {
       if (i === j) continue;
@@ -114,26 +122,61 @@ function applySubsetRefinement(
       const b = constraints[j];
 
       const aKeys = new Set(a.cells.map(([r, c]) => `${r},${c}`));
-      const bKeys = new Set(b.cells.map(([r, c]) => `${r},${c}`));
-
-      // Check if b is subset of a
       const bIsSubset = b.cells.every(([r, c]) => aKeys.has(`${r},${c}`));
       if (!bIsSubset) continue;
 
-      // a - b cells have (a.mineCount - b.mineCount) mines
       const diffMines = a.mineCount - b.mineCount;
-      const diffCells = a.cells.filter(([r, c]) => !bKeys.has(`${r},${c}`));
+      const diffCells = a.cells.filter(([r, c]) => {
+        const bKeys = new Set(b.cells.map(([br, bc]) => `${br},${bc}`));
+        return !bKeys.has(`${r},${c}`);
+      });
 
       if (diffCells.length === 0) continue;
 
       if (diffMines === diffCells.length) {
-        for (const [r, c] of diffCells) {
-          probMap.set(`${r},${c}`, 1.0);
-        }
+        for (const [r, c] of diffCells) probMap.set(`${r},${c}`, 1.0);
       } else if (diffMines === 0) {
-        for (const [r, c] of diffCells) {
-          probMap.set(`${r},${c}`, 0.0);
-        }
+        for (const [r, c] of diffCells) probMap.set(`${r},${c}`, 0.0);
+      }
+    }
+  }
+}
+
+function runMonteCarlo(
+  constraints: Constraint[],
+  probMap: Map<string, number>,
+  remainingMines: number,
+  iterations: number
+) {
+  const cells = [...probMap.keys()];
+  if (cells.length === 0 || remainingMines <= 0) return;
+
+  const counts = new Map<string, number>(cells.map(k => [k, 0]));
+  let valid = 0;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    const shuffled = [...cells].sort(() => Math.random() - 0.5);
+    const mineSet = new Set(shuffled.slice(0, remainingMines));
+
+    let ok = true;
+    for (const con of constraints) {
+      const minesInCon = con.cells.filter(([r, c]) => mineSet.has(`${r},${c}`)).length;
+      if (minesInCon !== con.mineCount) { ok = false; break; }
+    }
+
+    if (ok) {
+      valid++;
+      for (const k of mineSet) {
+        if (counts.has(k)) counts.set(k, counts.get(k)! + 1);
+      }
+    }
+  }
+
+  if (valid > 50) {
+    for (const [k, count] of counts) {
+      const existing = probMap.get(k) ?? 0;
+      if (existing > 0.01 && existing < 0.99) {
+        probMap.set(k, count / valid);
       }
     }
   }
@@ -144,36 +187,58 @@ function generateHint(
   mineCells: [number, number][],
   probMap: Map<string, number>,
   board: Board,
-  uniformProb: number
-): string {
+  uniformProb: number,
+  bestMove: [number, number] | null,
+  bestProb: number
+): { hint: string; explanation: string } {
   if (safeCells.length > 0) {
     const [r, c] = safeCells[0];
-    return `Cell (${r + 1}, ${c + 1}) is 100% safe — click it with confidence!`;
+    return {
+      hint: `Cell (${r + 1},${c + 1}) is 100% safe — click it!`,
+      explanation: detectPattern(board, r, c) ??
+        `The constraints from nearby numbers guarantee cell (${r + 1},${c + 1}) contains no mine.`,
+    };
   }
 
   if (mineCells.length > 0) {
     const [r, c] = mineCells[0];
-    return `Cell (${r + 1}, ${c + 1}) is definitely a mine — flag it!`;
+    return {
+      hint: `Cell (${r + 1},${c + 1}) is 100% a mine — flag it!`,
+      explanation: detectPattern(board, r, c) ??
+        `All surrounding constraints point to a mine at (${r + 1},${c + 1}).`,
+    };
   }
 
-  // Find lowest probability hidden cell
-  let minProb = Infinity;
-  let minCell: [number, number] | null = null;
+  if (bestMove && bestProb < uniformProb * 0.7) {
+    const pct = (bestProb * 100).toFixed(0);
+    return {
+      hint: `Best guess: (${bestMove[0] + 1},${bestMove[1] + 1}) — only ${pct}% mine chance.`,
+      explanation: `No certain moves. Cell (${bestMove[0] + 1},${bestMove[1] + 1}) has the lowest calculated risk at ${pct}%. Average is ${(uniformProb * 100).toFixed(0)}%.`,
+    };
+  }
 
-  for (const [key, prob] of probMap) {
-    if (prob < minProb) {
-      minProb = prob;
-      minCell = key.split(',').map(Number) as [number, number];
+  return {
+    hint: `No certain moves. Average mine chance: ${(uniformProb * 100).toFixed(0)}%.`,
+    explanation: 'Look for numbered cells where the count matches the remaining hidden neighbors — those are guaranteed mines.',
+  };
+}
+
+function detectPattern(board: Board, r: number, c: number): string | null {
+  const neighbors = getNeighbors(board, r, c);
+  const revealedNums = neighbors.filter(n => n.state === 'revealed' && n.neighborCount > 0);
+
+  for (const num of revealedNums) {
+    const nn = getNeighbors(board, num.row, num.col);
+    const flagged = nn.filter(n => n.state === 'flagged').length;
+    const hidden = nn.filter(n => n.state === 'hidden').length;
+    const remaining = num.neighborCount - flagged;
+
+    if (remaining === 0 && hidden > 0) {
+      return `The ${num.neighborCount} at (${num.row + 1},${num.col + 1}) has all its mines flagged — remaining hidden cells are safe.`;
+    }
+    if (remaining === hidden) {
+      return `The ${num.neighborCount} at (${num.row + 1},${num.col + 1}) needs exactly ${remaining} more mine(s) among ${hidden} hidden cells — all must be mines.`;
     }
   }
-
-  if (minCell && minProb < uniformProb * 0.7) {
-    return `Best guess: Cell (${minCell[0] + 1}, ${minCell[1] + 1}) has only ${(minProb * 100).toFixed(0)}% mine chance.`;
-  }
-
-  if (uniformProb < 0.1) {
-    return 'The board looks safe overall. Use the numbers to deduce the next move.';
-  }
-
-  return `No certain moves yet. Average mine probability is ${(uniformProb * 100).toFixed(0)}%. Look for patterns!`;
+  return null;
 }
