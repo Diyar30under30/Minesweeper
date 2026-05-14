@@ -285,27 +285,41 @@ interface HintInput {
 
 function generateHint(input: HintInput): { hint: string; explanation: string } {
   const { safeCells, mineCells, probMap, bandMap, board, uniformProb, bestMove, analysisMethod, simulationsRun } = input;
+
   const methodText = analysisMethod === 'monte-carlo'
-    ? `I checked the visible constraints and sampled ${simulationsRun} possible mine layouts.`
+    ? `I sampled ${simulationsRun} valid mine configurations and averaged the results.`
     : analysisMethod === 'constraints'
-      ? 'I solved the visible numbered-cell constraints directly.'
-      : 'No numbered constraints are available yet, so this is the global mine density.';
+      ? 'I deduced this from numbered cells near the border.'
+      : 'No revealed numbers are adjacent yet — using global mine density.';
+
+  if (safeCells.length > 0 && mineCells.length > 0) {
+    const [sr, sc] = safeCells[0];
+    const [mr, mc] = mineCells[0];
+    const safePattern = detectPattern(board, sr, sc);
+    return {
+      hint: `(${sr + 1},${sc + 1}) is 100% safe — open it. Flag (${mr + 1},${mc + 1}) first.`,
+      explanation: safePattern
+        ?? `${methodText} Cell (${mr + 1},${mc + 1}) is a certain mine — mark it. Cell (${sr + 1},${sc + 1}) has zero mine probability across all valid layouts.`,
+    };
+  }
 
   if (safeCells.length > 0) {
     const [r, c] = safeCells[0];
+    const pattern = detectPattern(board, r, c);
+    const extras = safeCells.length > 1 ? ` (${safeCells.length - 1} more safe cell${safeCells.length > 2 ? 's' : ''} found)` : '';
     return {
-      hint: `Cell (${r + 1},${c + 1}) is safe — open it next.`,
-      explanation: detectPattern(board, r, c) ??
-        `${methodText} Every valid layout keeps (${r + 1},${c + 1}) empty, so its probability band is 0–0%.`,
+      hint: `(${r + 1},${c + 1}) is guaranteed safe — click it!${extras}`,
+      explanation: pattern ?? `${methodText} Cell (${r + 1},${c + 1}) appears mine-free in every valid arrangement. Mine probability: 0%.`,
     };
   }
 
   if (mineCells.length > 0) {
     const [r, c] = mineCells[0];
+    const pattern = detectPattern(board, r, c);
+    const extras = mineCells.length > 1 ? ` (+${mineCells.length - 1} more)` : '';
     return {
-      hint: `Cell (${r + 1},${c + 1}) is a mine — flag it.`,
-      explanation: detectPattern(board, r, c) ??
-        `${methodText} Every valid layout needs a mine at (${r + 1},${c + 1}); the probability band is 100–100%.`,
+      hint: `Flag (${r + 1},${c + 1}) — it's definitely a mine.${extras}`,
+      explanation: pattern ?? `${methodText} All valid mine layouts require a mine at (${r + 1},${c + 1}). Probability: 100%.`,
     };
   }
 
@@ -313,15 +327,16 @@ function generateHint(input: HintInput): { hint: string; explanation: string } {
     const key = `${bestMove[0]},${bestMove[1]}`;
     const prob = probMap.get(key) ?? uniformProb;
     const band = bandMap.get(key) ?? { lower: prob, upper: prob };
+    const riskLabel = prob < 0.2 ? 'low' : prob < 0.5 ? 'moderate' : 'elevated';
     return {
-      hint: `Best candidate: (${bestMove[0] + 1},${bestMove[1] + 1}) with ${formatBand(band)} mine risk.`,
-      explanation: `${methodText} No move is guaranteed, but (${bestMove[0] + 1},${bestMove[1] + 1}) has the lowest upper-bound risk. The board average is ${(uniformProb * 100).toFixed(0)}%.`,
+      hint: `Best guess: (${bestMove[0] + 1},${bestMove[1] + 1}) — ${riskLabel} risk at ${formatBand(band)}.`,
+      explanation: `${methodText} No move is logically certain. (${bestMove[0] + 1},${bestMove[1] + 1}) has the lowest probabilistic risk. Board average is ${(uniformProb * 100).toFixed(0)}% per cell.`,
     };
   }
 
   return {
-    hint: `No certain moves. Average mine chance: ${(uniformProb * 100).toFixed(0)}%.`,
-    explanation: 'Look for numbered cells where the count matches remaining hidden neighbors. Those are guaranteed mines; if all mines around a number are flagged, the rest are safe.',
+    hint: `Pure probability: ${(uniformProb * 100).toFixed(0)}% mine chance per cell.`,
+    explanation: 'No deductions possible from current revealed cells. Look for a numbered cell where the count equals the number of hidden neighbors — all are mines. Or where all mines are already flagged — the rest are safe.',
   };
 }
 
