@@ -14,19 +14,27 @@ interface CellProps {
   showProbability: boolean;
   isSafe?: boolean;
   isMineHint?: boolean;
+  isBestMove?: boolean;
   cellSize: number;
 }
 
 const NUMBER_COLORS: Record<number, string> = {
-  1: 'text-blue-500 dark:text-blue-400',
-  2: 'text-green-600 dark:text-green-400',
-  3: 'text-red-500 dark:text-red-400',
-  4: 'text-purple-700 dark:text-purple-400',
-  5: 'text-red-800 dark:text-red-600',
-  6: 'text-teal-600 dark:text-teal-400',
-  7: 'text-black dark:text-white',
-  8: 'text-gray-600 dark:text-gray-400',
+  1: 'text-blue-500',
+  2: 'text-green-600',
+  3: 'text-red-500',
+  4: 'text-purple-700',
+  5: 'text-red-800',
+  6: 'text-teal-600',
+  7: 'text-gray-900 dark:text-white',
+  8: 'text-gray-500',
 };
+
+function probBg(prob: number): string {
+  if (prob <= 0.01) return 'bg-green-400/40';
+  if (prob < 0.25) return 'bg-yellow-300/30';
+  if (prob < 0.6) return 'bg-orange-400/40';
+  return 'bg-red-500/50';
+}
 
 export default function Cell({
   cell,
@@ -37,6 +45,7 @@ export default function Cell({
   showProbability,
   isSafe,
   isMineHint,
+  isBestMove,
   cellSize,
 }: CellProps) {
   const { state, isMine, neighborCount, probability } = cell;
@@ -46,7 +55,6 @@ export default function Cell({
   const isQuestion = state === 'question';
   const isHidden = state === 'hidden';
 
-  // Long-press for mobile flagging
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const didLongPress = useRef(false);
 
@@ -67,33 +75,25 @@ export default function Cell({
     onClick();
   };
 
-  const probColor = (prob: number) => {
-    if (prob === 0) return 'bg-green-400/30 dark:bg-green-500/30';
-    if (prob < 0.2) return 'bg-yellow-300/20 dark:bg-yellow-400/20';
-    if (prob < 0.5) return 'bg-orange-400/30 dark:bg-orange-500/30';
-    return 'bg-red-500/40 dark:bg-red-600/40';
-  };
-
   const fontSize = cellSize >= 36 ? 'text-sm' : cellSize >= 28 ? 'text-xs' : 'text-[10px]';
 
   return (
     <motion.button
       className={clsx(
-        'relative select-none border transition-colors focus:outline-none',
-        'border-gray-300 dark:border-gray-600',
-        // Base state
-        isRevealed
-          ? clsx(
-              'bg-gray-100 dark:bg-gray-700',
-              isMine && 'bg-red-200 dark:bg-red-900'
-            )
-          : clsx(
-              'bg-gray-300 dark:bg-gray-500 hover:bg-gray-250 dark:hover:bg-gray-450',
-              isSafe && 'ring-2 ring-inset ring-green-400 dark:ring-green-500',
-              isMineHint && 'ring-2 ring-inset ring-red-400 dark:ring-red-500'
-            ),
-        isGameOver && !isRevealed && isFlagged && isMine && 'bg-green-200 dark:bg-green-900',
-        isGameOver && isRevealed && isMine && 'bg-red-200 dark:bg-red-900',
+        'relative select-none border transition-colors focus:outline-none ms-num-glow',
+        // Revealed
+        isRevealed ? [
+          'ms-cell-revealed',
+          isMine && '!bg-[var(--skin-mine-color)] opacity-90',
+        ] : [
+          // Hidden
+          'ms-cell-hidden',
+          'hover:brightness-110',
+          isSafe && 'ring-2 ring-inset ring-green-400',
+          isMineHint && 'ring-2 ring-inset ring-red-500',
+          isBestMove && !isSafe && !isMineHint && 'ring-2 ring-inset ring-blue-400',
+        ],
+        isGameOver && isFlagged && isMine && '!bg-green-600/50',
         'flex items-center justify-center',
       )}
       style={{ width: cellSize, height: cellSize }}
@@ -102,31 +102,29 @@ export default function Cell({
       onDoubleClick={onDoubleClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      whileTap={!isRevealed ? { scale: 0.9 } : {}}
+      whileTap={!isRevealed ? { scale: 0.88 } : {}}
     >
       {/* Probability overlay */}
       {showProbability && isHidden && probability !== undefined && (
-        <div className={clsx('absolute inset-0 rounded-sm', probColor(probability))} />
+        <div className={clsx('absolute inset-0', probBg(probability))} />
       )}
 
       {/* Content */}
-      <span className={clsx('relative z-10 font-bold', fontSize)}>
-        {isRevealed && isMine && '💣'}
+      <span className={clsx('relative z-10 font-bold leading-none', fontSize)}>
+        {isRevealed && isMine && <span style={{ color: 'var(--skin-mine-color)' }}>💣</span>}
         {isRevealed && !isMine && neighborCount > 0 && (
-          <span className={NUMBER_COLORS[neighborCount] ?? 'text-gray-800 dark:text-gray-200'}>
+          <span className={clsx(NUMBER_COLORS[neighborCount] ?? 'text-gray-700', 'ms-num-glow')}>
             {neighborCount}
           </span>
         )}
-        {isFlagged && '🚩'}
-        {isQuestion && (
-          <span className="text-yellow-500 dark:text-yellow-400 font-bold">?</span>
-        )}
+        {isFlagged && <span style={{ color: 'var(--skin-flag-color)' }}>🚩</span>}
+        {isQuestion && <span className="text-yellow-400 font-bold">?</span>}
       </span>
 
-      {/* Probability number */}
-      {showProbability && isHidden && probability !== undefined && probability > 0 && (
-        <span className="absolute bottom-0 right-0 text-[8px] font-mono text-gray-600 dark:text-gray-300 z-10 leading-none pr-0.5 pb-0.5">
-          {(probability * 100).toFixed(0)}%
+      {/* Probability percentage */}
+      {showProbability && isHidden && probability !== undefined && probability > 0.01 && (
+        <span className="absolute bottom-0 right-0 text-[7px] font-mono text-white/80 z-10 leading-none pr-0.5 pb-0.5 drop-shadow">
+          {(probability * 100).toFixed(0)}
         </span>
       )}
     </motion.button>

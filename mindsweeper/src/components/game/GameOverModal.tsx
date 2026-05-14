@@ -1,21 +1,35 @@
 'use client';
 
+import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '@/store/gameStore';
-import { RefreshCw, Trophy, Skull } from 'lucide-react';
+import { useSkin } from '@/contexts/SkinContext';
+import { RefreshCw, Trophy, Skull, Coins, Zap } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function GameOverModal() {
-  const { status, elapsedTime, minesLeft, config, newGame, difficulty, isDaily } = useGameStore();
+  const { status, elapsedMs, config, newGame, startBlitz, difficulty, isDaily, isBlitz, blitzScore, coinsEarned } = useGameStore();
+  const { addCoinsToWallet } = useSkin();
 
   const show = status === 'won' || status === 'lost';
   const won = status === 'won';
 
-  const formatTime = (s: number) => {
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return m > 0 ? `${m}m ${sec}s` : `${s}s`;
-  };
+  // Credit coins when game ends
+  useEffect(() => {
+    if (show && coinsEarned > 0) {
+      addCoinsToWallet(coinsEarned);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [show]);
+
+  function formatTime(ms: number) {
+    const totalSec = Math.floor(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    const dec = Math.floor((ms % 1000) / 100);
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}.${dec}s`;
+  }
 
   return (
     <AnimatePresence>
@@ -38,30 +52,52 @@ export default function GameOverModal() {
               <Skull className="w-8 h-8 text-red-500" />
             )}
           </div>
+
           <h2 className={clsx(
             'text-xl font-bold mb-1',
             won ? 'text-green-700 dark:text-green-300' : 'text-red-700 dark:text-red-300'
           )}>
-            {won ? 'You cleared the field! 🎉' : 'Boom! 💥'}
+            {isBlitz
+              ? (won ? `Cleared! Score: ${blitzScore}` : `Time's up! Score: ${blitzScore}`)
+              : (won ? 'Board cleared! 🎉' : 'Boom! 💥')}
           </h2>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-            {won ? `Completed in ${formatTime(elapsedTime)}` : `Survived for ${formatTime(elapsedTime)}`}
+
+          <p className="text-sm text-[var(--fg-muted)] mb-2">
+            {won ? `Completed in ${formatTime(elapsedMs)}` : `Survived ${formatTime(elapsedMs)}`}
           </p>
 
+          {/* Coins earned */}
+          {coinsEarned > 0 && (
+            <div className="flex items-center justify-center gap-1.5 mb-3 text-yellow-600 dark:text-yellow-400">
+              <Coins className="w-4 h-4" />
+              <span className="text-sm font-semibold">+{coinsEarned} coins earned</span>
+            </div>
+          )}
+
           {!isDaily && (
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              onClick={() => newGame(difficulty)}
-              className={clsx(
-                'flex items-center gap-2 mx-auto px-5 py-2 rounded-full font-semibold text-sm',
-                won
-                  ? 'bg-green-600 hover:bg-green-700 text-white'
-                  : 'bg-red-600 hover:bg-red-700 text-white'
+            <div className="flex gap-2 justify-center">
+              <motion.button
+                whileTap={{ scale: 0.95 }}
+                onClick={() => isBlitz ? startBlitz() : newGame(difficulty)}
+                className={clsx(
+                  'flex items-center gap-2 px-5 py-2 rounded-full font-semibold text-sm text-white',
+                  won ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'
+                )}
+              >
+                <RefreshCw className="w-4 h-4" />
+                Play Again
+              </motion.button>
+
+              {isBlitz && (
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => newGame('beginner')}
+                  className="flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-[var(--border)] text-[var(--fg)] hover:bg-[var(--card-hover)]"
+                >
+                  Normal Mode
+                </motion.button>
               )}
-            >
-              <RefreshCw className="w-4 h-4" />
-              Play Again
-            </motion.button>
+            </div>
           )}
         </motion.div>
       )}
