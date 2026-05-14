@@ -48,7 +48,7 @@ export default function Cell({
   isBestMove,
   cellSize,
 }: CellProps) {
-  const { state, isMine, neighborCount, probability } = cell;
+  const { state, isMine, neighborCount, probability, probabilityRange } = cell;
 
   const isRevealed = state === 'revealed';
   const isFlagged = state === 'flagged';
@@ -123,8 +123,10 @@ export default function Cell({
 
       {/* Probability percentage */}
       {showProbability && isHidden && probability !== undefined && probability > 0.01 && (
-        <span className="absolute bottom-0 right-0 text-[7px] font-mono text-white/80 z-10 leading-none pr-0.5 pb-0.5 drop-shadow">
-          {(probability * 100).toFixed(0)}
+        <span className="absolute bottom-0 right-0 text-[7px] font-mono text-white/90 z-10 leading-none pr-0.5 pb-0.5 drop-shadow">
+          {probabilityRange
+            ? `${(probabilityRange.lower * 100).toFixed(0)}-${(probabilityRange.upper * 100).toFixed(0)}`
+            : (probability * 100).toFixed(0)}
         </span>
       )}
     </motion.button>

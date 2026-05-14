@@ -21,16 +21,18 @@ export default function LeaderboardPage() {
   const [showForm, setShowForm] = useState(false);
 
   useEffect(() => {
-    setEntries(getLeaderboard());
-    const saved = localStorage.getItem('mindsweeper_name');
-    if (saved) setPlayerName(saved);
+    queueMicrotask(() => {
+      setEntries(getLeaderboard());
+      const saved = localStorage.getItem('mindsweeper_name');
+      if (saved) setPlayerName(saved);
 
-    // Check if player has a new best time to submit
-    const stats = getStats();
-    const bestTime = stats.bestTimes['beginner'] ?? stats.bestTimes['intermediate'] ?? stats.bestTimes['expert'];
-    if (bestTime && !localStorage.getItem('mindsweeper_submitted')) {
-      setShowForm(true);
-    }
+      // Check if player has a new best time to submit
+      const stats = getStats();
+      const bestTime = stats.bestTimes['beginner'] ?? stats.bestTimes['intermediate'] ?? stats.bestTimes['expert'];
+      if (bestTime && !localStorage.getItem('mindsweeper_submitted')) {
+        setShowForm(true);
+      }
+    });
   }, []);
 
   const filtered = entries

@@ -2,7 +2,6 @@
 
 import { motion } from 'framer-motion';
 import { useGameStore } from '@/store/gameStore';
-import { DIFFICULTIES } from '@/lib/game';
 import { Brain, RefreshCw, Zap } from 'lucide-react';
 import clsx from 'clsx';
 

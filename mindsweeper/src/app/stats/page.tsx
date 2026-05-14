@@ -10,7 +10,7 @@ export default function StatsPage() {
   const [stats, setStats] = useState<Stats | null>(null);
 
   useEffect(() => {
-    setStats(getStats());
+    queueMicrotask(() => setStats(getStats()));
   }, []);
 
   if (!stats) return null;
