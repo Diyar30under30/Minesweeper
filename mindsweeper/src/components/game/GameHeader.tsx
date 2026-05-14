@@ -3,11 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useGameStore } from '@/store/gameStore';
-import { Bomb, Timer, RotateCcw, Zap } from 'lucide-react';
+import { Bomb, Timer, Zap } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function GameHeader() {
-  const { status, minesLeft, elapsedMs, tick, newGame, difficulty, config, isDaily, isBlitz, blitzTimeLeft, blitzScore } = useGameStore();
+  const { status, minesLeft, elapsedMs, tick, newGame, difficulty, isDaily, isBlitz, blitzTimeLeft, blitzScore } = useGameStore();
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSkin } from '@/contexts/SkinContext';
 import { SKINS, Skin } from '@/lib/skins';
-import { Coins, Check, Lock, ShoppingBag, Sparkles } from 'lucide-react';
+import { Coins, Check, ShoppingBag, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function StorePage() {

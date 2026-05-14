@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, Swords, Shield, Crown, Plus, Search, Copy, Check, Wifi, WifiOff } from 'lucide-react';
+import { useMultiplayer } from '@/hooks/useMultiplayer';
 import clsx from 'clsx';
 
 const MOCK_ROOMS = [
@@ -25,9 +26,10 @@ export default function MultiplayerPage() {
   const [roomCode, setRoomCode] = useState('');
   const [copied, setCopied] = useState(false);
   const [joining, setJoining] = useState<string | null>(null);
+  const multiplayer = useMultiplayer('local-preview-player');
 
   function handleCreate() {
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const code = multiplayer.createRoom(selectedMode);
     setRoomCode(code);
   }
 
@@ -40,10 +42,8 @@ export default function MultiplayerPage() {
 
   function handleJoin(id: string) {
     setJoining(id);
-    setTimeout(() => {
-      setJoining(null);
-      alert('Multiplayer requires a live backend. This is the UI preview — WebSocket integration via Supabase Realtime is ready for deployment.');
-    }, 1000);
+    multiplayer.joinRoom(id);
+    setTimeout(() => setJoining(null), 500);
   }
 
   return (
@@ -60,9 +60,18 @@ export default function MultiplayerPage() {
       </div>
 
       {/* Connection status banner */}
-      <div className="flex items-center gap-2 mb-4 p-3 rounded-xl border border-yellow-300 dark:border-yellow-700 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300 text-sm">
-        <WifiOff className="w-4 h-4 shrink-0" />
-        <span>Live multiplayer requires backend deployment (Supabase Realtime). UI preview mode.</span>
+      <div className={clsx(
+        'flex items-center gap-2 mb-4 p-3 rounded-xl border text-sm',
+        multiplayer.isConnected
+          ? 'border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300'
+          : 'border-yellow-300 dark:border-yellow-700 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300'
+      )}>
+        {multiplayer.isConnected ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
+        <span>
+          {multiplayer.isConnected
+            ? `Connected to preview room ${multiplayer.room?.id}. Events mirror the Supabase Realtime room:{id} channel contract.`
+            : 'Live multiplayer uses Supabase Realtime Presence and room:{id} broadcasts; this page runs in local preview mode.'}
+        </span>
       </div>
 
       {/* Tabs */}
@@ -212,6 +221,20 @@ export default function MultiplayerPage() {
           </div>
         ))}
       </div>
+
+      {multiplayer.events.length > 0 && (
+        <div className="mt-5 p-4 rounded-xl border border-[var(--border)] bg-[var(--card)]">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--fg-muted)] mb-2">Realtime event log</p>
+          <div className="space-y-1 text-xs font-mono text-[var(--fg-muted)]">
+            {multiplayer.events.slice(-5).map(event => (
+              <div key={`${event.type}-${event.sentAt}`}>
+                {event.type} · room:{event.roomId} · {new Date(event.sentAt).toLocaleTimeString()}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

@@ -4,11 +4,11 @@ import { useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '@/store/gameStore';
 import { useSkin } from '@/contexts/SkinContext';
-import { RefreshCw, Trophy, Skull, Coins, Zap } from 'lucide-react';
+import { RefreshCw, Trophy, Skull, Coins } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function GameOverModal() {
-  const { status, elapsedMs, config, newGame, startBlitz, difficulty, isDaily, isBlitz, blitzScore, coinsEarned } = useGameStore();
+  const { status, elapsedMs, newGame, startBlitz, difficulty, isDaily, isBlitz, blitzScore, coinsEarned } = useGameStore();
   const { addCoinsToWallet } = useSkin();
 
   const show = status === 'won' || status === 'lost';

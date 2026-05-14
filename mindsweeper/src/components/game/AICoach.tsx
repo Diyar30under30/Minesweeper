@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameStore } from '@/store/gameStore';
-import { Brain, Lightbulb, ChevronDown, ChevronUp, BookOpen, AlertCircle } from 'lucide-react';
+import { Brain, ChevronDown, ChevronUp, BookOpen, AlertCircle } from 'lucide-react';
 import clsx from 'clsx';
 
 const MODE_LABELS = { beginner: 'Beginner', advanced: 'Advanced', expert: 'Expert', off: 'Off' } as const;
@@ -21,23 +21,28 @@ export default function AICoach() {
   const [expanded, setExpanded] = useState(true);
   const [proactiveHint, setProactiveHint] = useState<string | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
-  const lastInteractionRef = useRef(Date.now());
+  const lastInteractionRef = useRef(0);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Reset idle timer on board change
   useEffect(() => {
-    if (status !== 'playing') { setProactiveHint(null); return; }
-    lastInteractionRef.current = Date.now();
-    setProactiveHint(null);
-
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    idleTimerRef.current = setTimeout(() => {
-      if (aiMode && aiResult?.hint) {
-        setProactiveHint(aiResult.hint);
-      }
-    }, HINT_DELAY_MS);
+    lastInteractionRef.current = Date.now();
 
-    return () => { if (idleTimerRef.current) clearTimeout(idleTimerRef.current); };
+    const resetFrame = window.requestAnimationFrame(() => setProactiveHint(null));
+
+    if (status === 'playing') {
+      idleTimerRef.current = setTimeout(() => {
+        if (aiMode && aiResult?.hint) {
+          setProactiveHint(aiResult.hint);
+        }
+      }, HINT_DELAY_MS);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(resetFrame);
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, status]);
 
@@ -123,7 +128,7 @@ export default function AICoach() {
                 )}
 
                 {/* Stats row */}
-                <div className="flex gap-3 text-xs text-purple-600 dark:text-purple-400 pt-1">
+                <div className="flex gap-3 text-xs text-purple-600 dark:text-purple-400 pt-1 flex-wrap">
                   <span>
                     <span className="font-bold text-green-600 dark:text-green-400">{aiResult!.safeCells.length}</span> safe
                   </span>
@@ -134,6 +139,11 @@ export default function AICoach() {
                     <span className="font-bold text-yellow-600 dark:text-yellow-400">
                       {(aiResult!.confidence * 100).toFixed(0)}%
                     </span> confidence
+                  </span>
+                  <span>
+                    <span className="font-bold text-purple-600 dark:text-purple-300">
+                      {aiResult!.analysisMethod === 'monte-carlo' ? `${aiResult!.simulationsRun} MC` : aiResult!.analysisMethod}
+                    </span> method
                   </span>
                 </div>
 

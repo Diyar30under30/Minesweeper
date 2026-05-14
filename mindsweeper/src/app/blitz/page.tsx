@@ -9,7 +9,7 @@ import { Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function BlitzPage() {
-  const { startBlitz, isBlitz, blitzScore, blitzTimeLeft, status } = useGameStore();
+  const { startBlitz } = useGameStore();
 
   useEffect(() => {
     startBlitz();

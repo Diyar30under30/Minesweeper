@@ -17,12 +17,14 @@ export default function DailyPage() {
   const [alreadyCompleted, setAlreadyCompleted] = useState(false);
 
   useEffect(() => {
-    const record = getDailyRecord(today);
-    if (record?.completed) setAlreadyCompleted(true);
+    queueMicrotask(() => {
+      const record = getDailyRecord(today);
+      if (record?.completed) setAlreadyCompleted(true);
 
-    const config = getDailyConfig(today);
-    const rng = getDailyRng(today);
-    startDaily(today, rng, config);
+      const config = getDailyConfig(today);
+      const rng = getDailyRng(today);
+      startDaily(today, rng, config);
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today]);
 

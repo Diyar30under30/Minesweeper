@@ -30,17 +30,16 @@ export function SkinProvider({ children }: { children: React.ReactNode }) {
   const [equippedSkinId, setEquippedSkinId] = useState('classic');
   const [ownedSkinIds, setOwnedSkinIds] = useState<string[]>(['classic']);
   const [coins, setCoins] = useState(0);
-  const [mounted, setMounted] = useState(false);
-
   useEffect(() => {
-    setMounted(true);
-    const eq = getEquippedSkin();
-    const owned = getOwnedSkins();
-    const c = getCoins();
-    setEquippedSkinId(eq);
-    setOwnedSkinIds(owned);
-    setCoins(c);
-    applyDataSkin(eq);
+    queueMicrotask(() => {
+      const eq = getEquippedSkin();
+      const owned = getOwnedSkins();
+      const c = getCoins();
+      setEquippedSkinId(eq);
+      setOwnedSkinIds(owned);
+      setCoins(c);
+      applyDataSkin(eq);
+    });
   }, []);
 
   function applyDataSkin(id: string) {
@@ -78,8 +77,6 @@ export function SkinProvider({ children }: { children: React.ReactNode }) {
     addCoins(amount);
     setCoins(getCoins());
   }
-
-  if (!mounted) return <>{children}</>;
 
   return (
     <SkinContext.Provider value={{ equippedSkinId, ownedSkinIds, coins, equipSkin, purchaseSkin, addCoinsToWallet }}>

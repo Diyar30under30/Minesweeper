@@ -8,6 +8,7 @@ export interface Cell {
   state: CellState;
   neighborCount: number;
   probability?: number; // AI coach probability (0-1)
+  probabilityRange?: { lower: number; upper: number }; // AI coach confidence band
 }
 
 export interface GameConfig {
@@ -85,8 +86,6 @@ export function placeMines(
 }
 
 export function computeNeighborCounts(board: Board): Board {
-  const rows = board.length;
-  const cols = board[0].length;
   return board.map(row =>
     row.map(cell => ({
       ...cell,
@@ -116,7 +115,7 @@ export function revealCell(board: Board, row: number, col: number): Board {
   const cell = board[row][col];
   if (cell.state !== 'hidden') return board;
 
-  let newBoard = board.map(r => r.map(c => ({ ...c })));
+  const newBoard = board.map(r => r.map(c => ({ ...c })));
   newBoard[row][col] = { ...newBoard[row][col], state: 'revealed' };
 
   // Cascade reveal for empty cells

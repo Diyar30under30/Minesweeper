@@ -1,78 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Zap, Crown, Star, Brain, Users, ShoppingBag, BarChart2, Volume2 } from 'lucide-react';
 import clsx from 'clsx';
-
-const PLANS = [
-  {
-    id: 'free',
-    name: 'Free',
-    price: '$0',
-    period: 'forever',
-    color: 'border-[var(--border)]',
-    badgeColor: '',
-    features: [
-      '3 AI Coach hints/day',
-      'Single-player only',
-      'Basic stats',
-      'Beginner & Medium difficulty',
-      'Classic skin',
-    ],
-    missing: [
-      'Ads shown',
-      'No multiplayer',
-      'No expert analysis',
-    ],
-    cta: 'Current Plan',
-    ctaStyle: 'border border-[var(--border)] text-[var(--fg-muted)] cursor-default',
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: '$4.99',
-    period: '/month',
-    yearlyPrice: '$39.99/year',
-    color: 'border-purple-500 shadow-lg shadow-purple-500/20',
-    badgeColor: 'bg-gradient-to-r from-purple-600 to-blue-500 text-white',
-    badge: 'Most Popular',
-    features: [
-      'No ads',
-      'Unlimited AI hints + voice',
-      'All AI Coach modes',
-      'Full multiplayer access',
-      'Extended stats & charts',
-      'All difficulties',
-      '10 exclusive skins',
-      'Create clans',
-    ],
-    missing: [],
-    cta: 'Start 7-day Free Trial',
-    ctaStyle: 'bg-gradient-to-r from-purple-600 to-blue-500 text-white hover:from-purple-700 hover:to-blue-600',
-    trialNote: 'Free for 7 days, then $4.99/month',
-  },
-  {
-    id: 'pro_plus',
-    name: 'Pro+',
-    price: '$9.99',
-    period: '/month',
-    color: 'border-yellow-500 shadow-lg shadow-yellow-500/20',
-    badgeColor: 'bg-gradient-to-r from-yellow-500 to-orange-500 text-white',
-    badge: 'Ultimate',
-    features: [
-      'Everything in Pro',
-      'Priority support',
-      'Closed tournament access',
-      'Custom field design',
-      'Early access to new modes',
-      'Step-by-step game replay (AI)',
-      'Compare vs. optimal AI play',
-    ],
-    missing: [],
-    cta: 'Get Pro+',
-    ctaStyle: 'bg-gradient-to-r from-yellow-500 to-orange-500 text-white hover:from-yellow-600 hover:to-orange-600',
-  },
-];
+import { SUBSCRIPTION_PLANS, getSubscriptionStatus, previewUpgrade, PlanId } from '@/lib/subscription';
 
 const PRO_FEATURES = [
   { icon: Brain, title: 'AI Coach Pro', desc: 'Voice hints, expert mode analysis, post-game replay' },
@@ -84,9 +16,15 @@ const PRO_FEATURES = [
 ];
 
 export default function SubscriptionPage() {
-  function handleUpgrade(planId: string) {
+  const [status, setStatus] = useState(() => getSubscriptionStatus());
+
+  function handleUpgrade(planId: PlanId) {
     if (planId === 'free') return;
-    alert(`Stripe integration ready for deployment.\n\nPlan: ${planId}\nThis would open a Stripe Checkout session for recurring billing with a 7-day free trial.`);
+    setStatus(previewUpgrade(planId));
+  }
+
+  function formatDate(value: string | null) {
+    return value ? new Intl.DateTimeFormat('en-US').format(new Date(value)) : 'not active';
   }
 
   return (
@@ -105,28 +43,41 @@ export default function SubscriptionPage() {
         </p>
       </div>
 
+      <div className="mb-6 p-4 rounded-xl border border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-950/30 text-sm text-purple-800 dark:text-purple-200">
+        <p className="font-semibold">Current status: {status.plan.toUpperCase()}</p>
+        <p>Pro active until: {formatDate(status.expiresAt)} · Trial ends: {formatDate(status.trialEndsAt)}</p>
+        <p className="text-xs mt-1">In production this state is written by Stripe webhooks (checkout.session.completed) and a daily Supabase cron downgrades expired plans.</p>
+      </div>
+
       {/* Plans */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-12">
-        {PLANS.map(plan => (
+        {SUBSCRIPTION_PLANS.map(plan => {
+          const paid = plan.id !== 'free';
+          const isCurrent = status.plan === plan.id;
+          return (
           <motion.div
             key={plan.id}
             whileHover={{ y: -3 }}
-            className={clsx('rounded-2xl border-2 p-5 bg-[var(--card)] relative', plan.color)}
+            className={clsx(
+              'rounded-2xl border-2 p-5 bg-[var(--card)] relative',
+              plan.id === 'pro' && 'border-purple-500 shadow-lg shadow-purple-500/20',
+              plan.id === 'pro-plus' && 'border-yellow-500 shadow-lg shadow-yellow-500/20',
+              plan.id === 'free' && 'border-[var(--border)]'
+            )}
           >
-            {plan.badge && (
-              <div className={clsx('absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-bold', plan.badgeColor)}>
-                {plan.badge}
+            {plan.id !== 'free' && (
+              <div className={clsx('absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-bold text-white', plan.id === 'pro' ? 'bg-gradient-to-r from-purple-600 to-blue-500' : 'bg-gradient-to-r from-yellow-500 to-orange-500')}>
+                {plan.id === 'pro' ? 'Most Popular' : 'Ultimate'}
               </div>
             )}
 
             <div className="mb-4">
               <h2 className="text-lg font-bold text-[var(--fg)]">{plan.name}</h2>
               <div className="flex items-baseline gap-1 mt-1">
-                <span className="text-3xl font-bold text-[var(--fg)]">{plan.price}</span>
-                <span className="text-sm text-[var(--fg-muted)]">{plan.period}</span>
+                <span className="text-2xl font-bold text-[var(--fg)]">{plan.price}</span>
               </div>
-              {plan.yearlyPrice && (
-                <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">or {plan.yearlyPrice} (save 33%)</p>
+              {plan.trialDays && (
+                <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">{plan.trialDays}-day free trial</p>
               )}
             </div>
 
@@ -142,16 +93,20 @@ export default function SubscriptionPage() {
             <motion.button
               whileTap={{ scale: 0.97 }}
               onClick={() => handleUpgrade(plan.id)}
-              className={clsx('w-full py-2.5 rounded-xl font-bold text-sm transition-all', plan.ctaStyle)}
+              disabled={!paid || isCurrent}
+              className={clsx(
+                'w-full py-2.5 rounded-xl font-bold text-sm transition-all',
+                !paid || isCurrent
+                  ? 'border border-[var(--border)] text-[var(--fg-muted)] cursor-default'
+                  : plan.id === 'pro'
+                    ? 'bg-gradient-to-r from-purple-600 to-blue-500 text-white hover:from-purple-700 hover:to-blue-600'
+                    : 'bg-gradient-to-r from-yellow-500 to-orange-500 text-white hover:from-yellow-600 hover:to-orange-600'
+              )}
             >
-              {plan.cta}
+              {isCurrent ? 'Current Plan' : paid ? 'Start 7-day Free Trial' : 'Free Plan'}
             </motion.button>
-
-            {plan.trialNote && (
-              <p className="text-xs text-center text-[var(--fg-muted)] mt-2">{plan.trialNote}</p>
-            )}
           </motion.div>
-        ))}
+        );})}
       </div>
 
       {/* Feature highlights */}

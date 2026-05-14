@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSkin } from '@/contexts/SkinContext';
 import { useTheme } from '@/components/ui/ThemeProvider';
-import { User, Coins, Palette, Globe, Sun, Moon, Contrast, Trash2, ChevronRight } from 'lucide-react';
+import { User, Coins, Palette, Globe, Sun, Moon, Contrast, Trash2, Shield, Mail } from 'lucide-react';
 import clsx from 'clsx';
 import { SKINS } from '@/lib/skins';
+import { hasGuestProgressToMerge, mergeGuestProgressIntoProfile, createGuestProfile } from '@/lib/auth';
 
 export default function ProfilePage() {
   const { coins, equippedSkinId, ownedSkinIds, equipSkin } = useSkin();
@@ -18,12 +19,37 @@ export default function ProfilePage() {
     typeof window !== 'undefined' ? localStorage.getItem('ms_city') ?? '' : ''
   );
   const [saved, setSaved] = useState(false);
+  const [hideStats, setHideStats] = useState(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('ms_hide_stats') === '1' : false
+  );
+  const [hideCity, setHideCity] = useState(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('ms_hide_city') === '1' : false
+  );
+  const [mergeMessage, setMergeMessage] = useState('');
 
   function handleSave() {
     localStorage.setItem('ms_display_name', name);
     localStorage.setItem('ms_city', city);
+    localStorage.setItem('ms_hide_stats', hideStats ? '1' : '0');
+    localStorage.setItem('ms_hide_city', hideCity ? '1' : '0');
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
+  }
+
+  function handleMergePreview() {
+    const merged = mergeGuestProgressIntoProfile({
+      ...createGuestProfile(),
+      id: 'preview-auth-user',
+      displayName: name || 'Registered player',
+      city,
+      email: 'player@example.com',
+      emailVerified: true,
+      coins,
+      ownedSkinIds,
+      theme,
+      privacy: { hideStats, hideCity },
+    });
+    setMergeMessage(`Merged guest progress: ${merged.coins} coins, ${merged.ownedSkinIds.length} skins.`);
   }
 
   function handleReset() {
@@ -82,6 +108,35 @@ export default function ProfilePage() {
         >
           {saved ? '✓ Saved' : 'Save Changes'}
         </motion.button>
+      </div>
+
+      {/* Auth / privacy */}
+      <div className="p-5 rounded-xl border border-[var(--border)] bg-[var(--card)] space-y-3">
+        <h2 className="font-semibold text-[var(--fg)] flex items-center gap-2">
+          <Shield className="w-4 h-4" /> Auth & Privacy
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+          <div className="p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]">
+            <p className="font-medium flex items-center gap-2"><Mail className="w-4 h-4" /> Supabase Auth</p>
+            <p className="text-xs text-[var(--fg-muted)] mt-1">Email/password, Google, GitHub, forgot password, and email verification gate Daily Challenge in production.</p>
+          </div>
+          <div className="p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]">
+            <p className="font-medium">Guest merge</p>
+            <p className="text-xs text-[var(--fg-muted)] mt-1">IndexedDB/local progress can be merged after signup.</p>
+            <button onClick={handleMergePreview} className="mt-2 text-xs px-3 py-1 rounded-full bg-purple-600 text-white">
+              {hasGuestProgressToMerge() ? 'Merge preview' : 'Create merge preview'}
+            </button>
+          </div>
+        </div>
+        <label className="flex items-center justify-between text-sm text-[var(--fg)]">
+          Hide my statistics
+          <input type="checkbox" checked={hideStats} onChange={e => setHideStats(e.target.checked)} />
+        </label>
+        <label className="flex items-center justify-between text-sm text-[var(--fg)]">
+          Hide my city
+          <input type="checkbox" checked={hideCity} onChange={e => setHideCity(e.target.checked)} />
+        </label>
+        {mergeMessage && <p className="text-xs text-green-600 dark:text-green-400">{mergeMessage}</p>}
       </div>
 
       {/* Coins */}
