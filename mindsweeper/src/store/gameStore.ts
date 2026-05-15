@@ -19,7 +19,9 @@ import {
 } from '@/lib/game';
 import { computeProbabilities, ProbabilityResult } from '@/lib/probability';
 import { saveGameRecord, GameRecord } from '@/lib/storage';
-import { coinsForResult } from '@/lib/coins';
+import { coinsForResult, addCoins } from '@/lib/coins';
+import { checkAndUnlockAchievements, Achievement } from '@/lib/achievements';
+import { getStats } from '@/lib/storage';
 
 export type AiCoachMode = 'beginner' | 'advanced' | 'expert' | 'off';
 
@@ -47,6 +49,8 @@ interface GameStore {
   dailyRng: (() => number) | null;
   lastHintShownAt: number | null;
   coinsEarned: number;
+  newlyUnlockedAchievements: Achievement[];
+  flagsPlacedThisGame: number;
 
   newGame: (difficulty?: string, config?: Partial<GameConfig>) => void;
   startDaily: (date: string, rng: () => number, config: GameConfig) => void;
@@ -58,6 +62,7 @@ interface GameStore {
   setAiCoachMode: (mode: AiCoachMode) => void;
   tick: () => void;
   tickMs: () => void;
+  clearNewAchievements: () => void;
 }
 
 function makeRecord(
@@ -65,7 +70,7 @@ function makeRecord(
   config: GameConfig,
   startTime: number,
   result: 'won' | 'lost',
-  board: Board
+  board: Board,
 ): GameRecord {
   const duration = Math.floor((Date.now() - startTime) / 1000);
   return {
@@ -82,17 +87,44 @@ function makeRecord(
   };
 }
 
-export const useGameStore = create<GameStore>((set, get) => ({
+function resolveAchievements(
+  difficulty: string,
+  result: 'won' | 'lost',
+  record: GameRecord,
+  flagsPlaced: number,
+  isDaily: boolean,
+  isBlitz: boolean,
+): Achievement[] {
+  const stats = getStats();
+  return checkAndUnlockAchievements({
+    totalWins: stats.totalWins,
+    totalLosses: stats.totalLosses,
+    currentStreak: stats.currentStreak,
+    bestStreak: stats.winStreak,
+    bestTimes: stats.bestTimes,
+    difficulty,
+    result,
+    duration: record.duration,
+    cellsRevealed: record.cellsRevealed,
+    totalSafe: record.totalSafe,
+    minesTotal: record.minesTotal,
+    flagsPlaced,
+    isDailyCompleted: isDaily && result === 'won',
+    isBlitz,
+  });
+}
+
+const INITIAL_STATE = {
   board: createEmptyBoard(9, 9),
   config: DIFFICULTIES.beginner,
-  status: 'idle',
+  status: 'idle' as GameStatus,
   startTime: null,
   endTime: null,
   elapsedMs: 0,
   minesLeft: 10,
   isFirstClick: true,
   aiMode: false,
-  aiCoachMode: 'beginner',
+  aiCoachMode: 'beginner' as AiCoachMode,
   aiResult: null,
   difficulty: 'beginner',
   isDaily: false,
@@ -103,84 +135,57 @@ export const useGameStore = create<GameStore>((set, get) => ({
   dailyRng: null,
   lastHintShownAt: null,
   coinsEarned: 0,
+  newlyUnlockedAchievements: [] as Achievement[],
+  flagsPlacedThisGame: 0,
+};
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  ...INITIAL_STATE,
 
   newGame: (difficulty = 'beginner', customConfig) => {
     const config = customConfig
       ? { ...DIFFICULTIES[difficulty] ?? DIFFICULTIES.beginner, ...customConfig }
       : DIFFICULTIES[difficulty] ?? DIFFICULTIES.beginner;
     set({
+      ...INITIAL_STATE,
       board: createEmptyBoard(config.rows, config.cols),
       config,
-      status: 'idle',
-      startTime: null,
-      endTime: null,
-      elapsedMs: 0,
       minesLeft: config.mines,
-      isFirstClick: true,
       aiMode: get().aiMode,
-      aiResult: null,
+      aiCoachMode: get().aiCoachMode,
       difficulty,
-      isDaily: false,
-      isBlitz: false,
-      blitzTimeLeft: BLITZ_DURATION,
-      blitzScore: 0,
-      dailyDate: null,
-      dailyRng: null,
-      lastHintShownAt: null,
-      coinsEarned: 0,
     });
   },
 
   startDaily: (date, rng, config) => {
     set({
+      ...INITIAL_STATE,
       board: createEmptyBoard(config.rows, config.cols),
       config,
-      status: 'idle',
-      startTime: null,
-      endTime: null,
-      elapsedMs: 0,
       minesLeft: config.mines,
-      isFirstClick: true,
       aiMode: get().aiMode,
-      aiResult: null,
+      aiCoachMode: get().aiCoachMode,
       difficulty: 'daily',
       isDaily: true,
-      isBlitz: false,
-      blitzTimeLeft: BLITZ_DURATION,
-      blitzScore: 0,
       dailyDate: date,
       dailyRng: rng,
-      lastHintShownAt: null,
-      coinsEarned: 0,
     });
   },
 
   startBlitz: () => {
     set({
+      ...INITIAL_STATE,
       board: createEmptyBoard(BLITZ_CONFIG.rows, BLITZ_CONFIG.cols),
       config: BLITZ_CONFIG,
-      status: 'idle',
-      startTime: null,
-      endTime: null,
-      elapsedMs: 0,
       minesLeft: BLITZ_CONFIG.mines,
-      isFirstClick: true,
-      aiMode: false,
-      aiResult: null,
       difficulty: 'blitz',
-      isDaily: false,
       isBlitz: true,
       blitzTimeLeft: BLITZ_DURATION,
-      blitzScore: 0,
-      dailyDate: null,
-      dailyRng: null,
-      lastHintShownAt: null,
-      coinsEarned: 0,
     });
   },
 
   handleCellClick: (row, col) => {
-    const { board, config, status, isFirstClick, dailyRng, isBlitz, blitzScore, difficulty } = get();
+    const { board, config, status, isFirstClick, dailyRng, isBlitz, blitzScore, difficulty, isDaily, flagsPlacedThisGame } = get();
     if (status === 'won' || status === 'lost') return;
     if (isBlitz && get().blitzTimeLeft <= 0) return;
 
@@ -197,30 +202,38 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newStatus = 'playing';
     }
 
+    const revealedBefore = countRevealed(newBoard);
     newBoard = revealCell(newBoard, row, col);
+    const revealedAfter = countRevealed(newBoard);
     const clickedCell = newBoard[row][col];
 
     let newBlitzScore = blitzScore;
     if (isBlitz && !clickedCell.isMine) {
-      newBlitzScore += 10 * (newBoard.flat().filter(c => c.state === 'revealed' && !c.isMine).length - countRevealed(board));
+      newBlitzScore += 10 * (revealedAfter - revealedBefore);
     }
 
+    let record: GameRecord | null = null;
     if (clickedCell.isMine) {
       newBoard = revealAllMines(newBoard);
       newStatus = 'lost';
       if (isBlitz) newBlitzScore = Math.max(0, newBlitzScore - 200);
-      const record = makeRecord(difficulty, config, startTime ?? Date.now(), 'lost', newBoard);
-      if (!get().isDaily) saveGameRecord(record);
+      record = makeRecord(difficulty, config, startTime ?? Date.now(), 'lost', newBoard);
+      if (!isDaily) saveGameRecord(record);
     } else if (checkWin(newBoard)) {
       newStatus = 'won';
       if (isBlitz) newBlitzScore += 500;
-      const record = makeRecord(difficulty, config, startTime ?? Date.now(), 'won', newBoard);
-      if (!get().isDaily) saveGameRecord(record);
+      record = makeRecord(difficulty, config, startTime ?? Date.now(), 'won', newBoard);
+      if (!isDaily) saveGameRecord(record);
     }
 
-    const coinsEarned = (newStatus === 'won' || newStatus === 'lost')
-      ? coinsForResult(newStatus, difficulty)
-      : 0;
+    const coinsEarned = record ? coinsForResult(newStatus as 'won' | 'lost', difficulty) : 0;
+    if (coinsEarned > 0) addCoins(coinsEarned);
+
+    const newlyUnlocked: Achievement[] = record
+      ? resolveAchievements(difficulty, newStatus as 'won' | 'lost', record, flagsPlacedThisGame, isDaily, isBlitz)
+      : [];
+    // Award coins for achievements
+    for (const ach of newlyUnlocked) addCoins(ach.rewardCoins);
 
     const aiResult = get().aiMode && get().aiCoachMode !== 'expert' && newStatus === 'playing'
       ? computeProbabilities(newBoard, config.mines)
@@ -235,16 +248,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       minesLeft: config.mines - countFlags(newBoard),
       aiResult,
       blitzScore: newBlitzScore,
-      lastHintShownAt: get().lastHintShownAt,
       coinsEarned,
+      newlyUnlockedAchievements: newlyUnlocked,
     });
   },
 
   handleCellRightClick: (row, col) => {
-    const { board, config, status } = get();
+    const { board, config, status, flagsPlacedThisGame } = get();
     if (status === 'won' || status === 'lost' || status === 'idle') return;
 
+    const cell = board[row][col];
+    const wasHidden = cell.state === 'hidden';
     const newBoard = toggleFlag(board, row, col);
+    const newFlags = wasHidden ? flagsPlacedThisGame + 1 : flagsPlacedThisGame;
+
     const aiResult = get().aiMode && get().aiCoachMode !== 'expert'
       ? computeProbabilities(newBoard, config.mines)
       : null;
@@ -253,31 +270,37 @@ export const useGameStore = create<GameStore>((set, get) => ({
       board: newBoard,
       minesLeft: config.mines - countFlags(newBoard),
       aiResult,
+      flagsPlacedThisGame: Math.max(0, newFlags),
     });
   },
 
   handleCellDoubleClick: (row, col) => {
-    const { board, config, status, difficulty } = get();
+    const { board, config, status, difficulty, isDaily, isBlitz, flagsPlacedThisGame } = get();
     if (status !== 'playing') return;
 
     let newBoard = chordReveal(board, row, col);
     let newStatus: GameStatus = status;
+    let record: GameRecord | null = null;
 
     const hitMine = newBoard.flat().find(c => c.isMine && c.state === 'revealed');
     if (hitMine) {
       newBoard = revealAllMines(newBoard);
       newStatus = 'lost';
-      const record = makeRecord(difficulty, config, get().startTime ?? Date.now(), 'lost', newBoard);
-      if (!get().isDaily) saveGameRecord(record);
+      record = makeRecord(difficulty, config, get().startTime ?? Date.now(), 'lost', newBoard);
+      if (!isDaily) saveGameRecord(record);
     } else if (checkWin(newBoard)) {
       newStatus = 'won';
-      const record = makeRecord(difficulty, config, get().startTime ?? Date.now(), 'won', newBoard);
-      if (!get().isDaily) saveGameRecord(record);
+      record = makeRecord(difficulty, config, get().startTime ?? Date.now(), 'won', newBoard);
+      if (!isDaily) saveGameRecord(record);
     }
 
-    const coinsEarned = (newStatus === 'won' || newStatus === 'lost')
-      ? coinsForResult(newStatus, difficulty)
-      : 0;
+    const coinsEarned = record ? coinsForResult(newStatus as 'won' | 'lost', difficulty) : 0;
+    if (coinsEarned > 0) addCoins(coinsEarned);
+
+    const newlyUnlocked: Achievement[] = record
+      ? resolveAchievements(difficulty, newStatus as 'won' | 'lost', record, flagsPlacedThisGame, isDaily, isBlitz)
+      : [];
+    for (const ach of newlyUnlocked) addCoins(ach.rewardCoins);
 
     set({
       board: newBoard,
@@ -285,6 +308,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       endTime: newStatus === 'won' || newStatus === 'lost' ? Date.now() : null,
       minesLeft: config.mines - countFlags(newBoard),
       coinsEarned,
+      newlyUnlockedAchievements: newlyUnlocked,
     });
   },
 
@@ -328,4 +352,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ elapsedMs: Date.now() - startTime });
     }
   },
+
+  clearNewAchievements: () => set({ newlyUnlockedAchievements: [] }),
 }));

@@ -37,6 +37,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
 export interface SubscriptionStatus {
   plan: PlanId;
   isPro: boolean;
+  isTrialing: boolean;
   expiresAt: string | null;
   trialEndsAt: string | null;
 }
@@ -44,13 +45,17 @@ export interface SubscriptionStatus {
 const SUBSCRIPTION_KEY = 'ms_subscription_status';
 
 export function getSubscriptionStatus(): SubscriptionStatus {
-  if (typeof window === 'undefined') return { plan: 'free', isPro: false, expiresAt: null, trialEndsAt: null };
+  if (typeof window === 'undefined') return { plan: 'free', isPro: false, isTrialing: false, expiresAt: null, trialEndsAt: null };
   try {
     const raw = localStorage.getItem(SUBSCRIPTION_KEY);
-    if (!raw) return { plan: 'free', isPro: false, expiresAt: null, trialEndsAt: null };
-    return JSON.parse(raw) as SubscriptionStatus;
+    if (!raw) return { plan: 'free', isPro: false, isTrialing: false, expiresAt: null, trialEndsAt: null };
+    const parsed = JSON.parse(raw) as SubscriptionStatus;
+    const isTrialing = Boolean(
+      parsed.trialEndsAt && new Date(parsed.trialEndsAt) > new Date(),
+    );
+    return { ...parsed, isTrialing };
   } catch {
-    return { plan: 'free', isPro: false, expiresAt: null, trialEndsAt: null };
+    return { plan: 'free', isPro: false, isTrialing: false, expiresAt: null, trialEndsAt: null };
   }
 }
 
@@ -64,6 +69,7 @@ export function previewUpgrade(plan: Exclude<PlanId, 'free'>): SubscriptionStatu
   const status: SubscriptionStatus = {
     plan,
     isPro: true,
+    isTrialing: true,
     expiresAt: expiresAt.toISOString(),
     trialEndsAt: trialEndsAt.toISOString(),
   };

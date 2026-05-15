@@ -3,6 +3,7 @@
 import { motion } from 'framer-motion';
 import { useRef } from 'react';
 import { Cell as CellType } from '@/lib/game';
+import { playClick, playFlag } from '@/lib/sound';
 import clsx from 'clsx';
 
 interface CellProps {
@@ -62,6 +63,7 @@ export default function Cell({
     didLongPress.current = false;
     longPressTimer.current = setTimeout(() => {
       didLongPress.current = true;
+      playFlag();
       onRightClick({ preventDefault: () => {} } as React.MouseEvent);
     }, 500);
   };
@@ -72,7 +74,13 @@ export default function Cell({
 
   const handleClick = () => {
     if (didLongPress.current) return;
+    if (!isRevealed) playClick();
     onClick();
+  };
+
+  const handleRightClick = (e: React.MouseEvent) => {
+    playFlag();
+    onRightClick(e);
   };
 
   const fontSize = cellSize >= 36 ? 'text-sm' : cellSize >= 28 ? 'text-xs' : 'text-[10px]';
@@ -98,7 +106,7 @@ export default function Cell({
       )}
       style={{ width: cellSize, height: cellSize }}
       onClick={handleClick}
-      onContextMenu={onRightClick}
+      onContextMenu={handleRightClick}
       onDoubleClick={onDoubleClick}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
